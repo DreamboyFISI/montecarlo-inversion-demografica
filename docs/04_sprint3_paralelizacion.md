@@ -285,10 +285,10 @@ La distribución completa y la media son compatibles. El conteo de escenarios si
 
 ### 10.5. MPI + CUDA + OpenMP: reparto heterogéneo
 
-`simulador_mpi_cuda` combina los tres modelos: el proceso 0 simula su bloque en la GPU y los procesos 1..P−1 simulan los suyos en la CPU con H hilos OpenMP cada uno. Solo el proceso 0 toca la GPU y solo él escribe.
+`simulador_mpi_cuda` combina los tres modelos: en cada nodo, el primer proceso simula su bloque en la GPU de ese nodo y los demás simulan los suyos en la CPU con H hilos OpenMP cada uno. En un solo equipo, como en la corrida de esta sección, eso significa que el proceso 0 usa la GPU y los procesos 1..P−1 la CPU. Solo el proceso 0 escribe. Con dos laptops, cada una aporta su GPU (`docs/08_cluster_dos_laptops.md`).
 
 1. **Mismo núcleo en todos los procesos.** Todos ejecutan `nucleo_cuda.hpp`; el escenario r usa el generador sembrado con `splitmix64(semilla + r)` lo simule quien lo simule. Por eso el resultado no depende del reparto: los CSV de la corrida MPI + CUDA de 10⁷ escenarios (2,8 millones simulados en CPU) son idénticos byte a byte a los de la corrida solo-GPU.
-2. **Balanceo por calibración.** Los recursos no son iguales, así que los bloques tampoco. Cada proceso mide su velocidad en una calibración corta (131 072 escenarios la GPU, 2 500 por hilo la CPU, todos a la vez) y los R escenarios se reparten en bloques contiguos proporcionales, con `MPI_Allgather` para compartir las velocidades. `MC_PESO_GPU` fija el reparto a mano.
+2. **Balanceo por calibración.** Los recursos no son iguales, así que los bloques tampoco. Cada proceso mide su velocidad en una calibración corta (la GPU, un lote que crece hasta tardar alrededor de 1 s; la CPU, 2 500 escenarios por hilo; todos a la vez. En la corrida de la tabla, la GPU usó un lote fijo de 131 072) y los R escenarios se reparten en bloques contiguos proporcionales, con `MPI_Allgather` para compartir las velocidades. `MC_PESO_GPU` fija el reparto a mano.
 3. **Comunicación.** `MPI_Gatherv` con conteos distintos por proceso reúne los resultados en el proceso 0, como en la versión híbrida.
 
 Corrida de 10⁷ escenarios con 4 procesos × 5 hilos (archivos en `MonteCarlo_Paralelo/resultados_10000000_mpi_cuda/`):
@@ -304,6 +304,6 @@ Tiempo total 123,1 s (calibración 4,1 s, espera + `MPI_Gatherv` 15,9 s, memoria
 
 ### 10.6. Limitaciones
 
-- Los procesos MPI de `simulador_mpi_cuda` corren en un solo contenedor con una sola GPU. No se probó en el clúster de 4 contenedores ni con varias GPU; con más tarjetas, cada proceso con GPU tomaría la suya con el mismo esquema de reparto.
+- La corrida de esta sección usó un solo equipo con una sola GPU. La versión para varios nodos (una GPU por nodo, `docs/08_cluster_dos_laptops.md`) se probó en un equipo simulando varias GPU (`MC_GPU=todos`) y sin GPU; falta medirla en las dos laptops.
 - Con calibración, el tamaño de los bloques varía un poco de una corrida a otra; los resultados no, porque no dependen del reparto.
 - La imagen de desarrollo de CUDA pesa varios GB y requiere una GPU NVIDIA con Docker configurado para usarla.

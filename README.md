@@ -11,6 +11,7 @@ Proyecto del curso Programación Paralela y Concurrente. Abordamos la paraleliza
 3. [Versión secuencial (S7–S9)](#versión-secuencial-s7s9)
 4. [Versiones paralelas: OpenMP y MPI (S10)](#versiones-paralelas-openmp-y-mpi-s10)
 5. [Clúster MPI con Docker Compose (S10)](#clúster-mpi-con-docker-compose-s10)
+   - [Clúster de dos laptops con GPU (MPI + CUDA)](#clúster-de-dos-laptops-con-gpu-mpi--cuda)
 6. [Archivos de salida](#archivos-de-salida)
 7. [Incertidumbre macro por escenario](#incertidumbre-macro-por-escenario)
 8. [Métricas de rendimiento](#métricas-de-rendimiento)
@@ -54,6 +55,7 @@ Proyecto del curso Programación Paralela y Concurrente. Abordamos la paraleliza
 | `MonteCarlo_Paralelo/docker/Dockerfile` | Imagen Ubuntu 24.04 con g++, OpenMPI y SSH; compila las tres versiones y corre las pruebas | S10 |
 | `MonteCarlo_Paralelo/docker-compose.yml`, `hostfile` | Clúster MPI de 4 nodos (contenedores) con 2 CPU cada uno | S10 |
 | `MonteCarlo_Paralelo/docker/ejecutar_cluster.sh` | Lanza `mpirun` en el clúster (MPI puro o híbrido); resultados en `resultados_cluster/` | S10–S12 |
+| `MonteCarlo_Paralelo/cluster_laptops/` | Clúster de dos laptops con GPU: `hostfile.ejemplo`, `preparar_nodo.sh` (compila para la GPU de cada laptop y la prueba) y `ejecutar_laptops.sh` (verificar, sincronizar y lanzar `mpirun`) | extra |
 | `MonteCarlo_Paralelo/resultados_10000000/` | Resumen, distribución, gráfico y métricas de la corrida de 10 millones de escenarios | S12 |
 | `MonteCarlo_Go/` | Implementación secuencial alternativa en Go | extra |
 | `MonteCarlo_Clustering/` | Segmentación de escenarios (K-Means, Ward, DBSCAN) y perfiles de edad con métricas y gráficos | S11–S12 |
@@ -219,6 +221,21 @@ Detalles del clúster:
 - `btl_tcp_if_include=eth0` hace que la comunicación entre nodos use la red del clúster.
 - Cada nodo tiene `cpus: 2` y el `hostfile` declara `slots=2`.
 
+## Clúster de dos laptops con GPU (MPI + CUDA)
+
+`simulador_mpi_cuda` también corre en un clúster real de dos laptops: una con una RTX 4050 y otra con una GTX 1050, conectadas por cable o por la misma red local. En cada laptop, el primer proceso usa su GPU y los demás su CPU con OpenMP. La calibración reparte los escenarios según la velocidad de cada proceso, y el proceso 0 (en la laptop principal) reúne y escribe los resultados. Dentro de WSL, en la laptop principal:
+
+```bash
+cd MonteCarlo_Paralelo
+cp cluster_laptops/hostfile.ejemplo cluster_laptops/hostfile      # IP de las laptops, la principal primero
+./cluster_laptops/preparar_nodo.sh                  # compila para la GPU de esta laptop y corre las pruebas
+./cluster_laptops/ejecutar_laptops.sh sincronizar   # copia el código a la otra laptop y lo compila allí
+./cluster_laptops/ejecutar_laptops.sh verificar     # SSH, GPU, binario, datos y OpenMPI de cada nodo
+./cluster_laptops/ejecutar_laptops.sh 10000000      # resultados en resultados_laptops/
+```
+
+Las dos laptops necesitan el mismo Ubuntu en WSL (la misma versión de OpenMPI), el proyecto en la misma ruta, WSL en modo de red reflejado y SSH sin contraseña. La GTX 1050 (Pascal, `sm_61`) necesita **CUDA 12.x**, porque CUDA 13 ya no genera código para esa arquitectura. La guía completa (red, firewall, SSH, CUDA y problemas conocidos) está en `docs/08_cluster_dos_laptops.md`.
+
 ## Archivos de salida
 
 Las tres versiones escriben los mismos archivos:
@@ -277,7 +294,7 @@ docker compose up -d --build
 
 Con el quinto argumento `rapido` (`./docker/ejecutar_cluster.sh 4 10000000 config_incertidumbre.ini 2 rapido`) la misma corrida tarda **383,7 s (6,4 min)**, y **243,1 s (4,1 min)** con 4 × 4 hilos y `-O3 -march=native` (`CPUS_POR_NODO=4 OPTIMIZACION="-O3 -march=native -ffp-contract=off" docker compose up -d --build`): el simulador recibe `--muestreo rapido`, que usa una binomial exacta de bajo costo (inversión/BTRS) y corta cada escenario en su primera inversión. El resultado es estadísticamente equivalente al estándar (media 2054,504, desviación 2,304, sin inversión 0,652 %), pero no idéntico byte a byte; el modo estándar sigue siendo el predeterminado. Detalle en `docs/04_sprint3_paralelizacion.md`, sección 9.1, y archivos en `MonteCarlo_Paralelo/resultados_10000000_rapido/`.
 
-**Versión CUDA (extra).** `simulador_cuda` ejecuta un hilo de GPU por escenario y completa los mismos 10 000 000 de escenarios en **158,2 s (2,6 min)** en una RTX 4050 Laptop (`./docker/ejecutar_cuda.sh 10000000`, desde `MonteCarlo_Paralelo/`). Usa otro generador (xoroshiro128++), así que es estadísticamente equivalente a las versiones de CPU, no idéntica. `simulador_mpi_cuda` combina MPI + CUDA + OpenMP (el proceso 0 en la GPU y los demás en la CPU, con reparto proporcional a la velocidad medida de cada uno) y baja a **123,1 s (2,1 min)** con `./docker/ejecutar_cuda.sh 10000000 config_incertidumbre.ini 4 5`. Detalle en `docs/04_sprint3_paralelizacion.md`, sección 10, y archivos en `MonteCarlo_Paralelo/resultados_10000000_cuda/` y `resultados_10000000_mpi_cuda/`.
+**Versión CUDA (extra).** `simulador_cuda` ejecuta un hilo de GPU por escenario y completa los mismos 10 000 000 de escenarios en **158,2 s (2,6 min)** en una RTX 4050 Laptop (`./docker/ejecutar_cuda.sh 10000000`, desde `MonteCarlo_Paralelo/`). Usa otro generador (xoroshiro128++), así que es estadísticamente equivalente a las versiones de CPU, no idéntica. `simulador_mpi_cuda` combina MPI + CUDA + OpenMP (en cada equipo, el primer proceso en la GPU y los demás en la CPU, con reparto proporcional a la velocidad medida de cada uno; también en dos laptops, ver `docs/08_cluster_dos_laptops.md`) y baja a **123,1 s (2,1 min)** con `./docker/ejecutar_cuda.sh 10000000 config_incertidumbre.ini 4 5`. Detalle en `docs/04_sprint3_paralelizacion.md`, sección 10, y archivos en `MonteCarlo_Paralelo/resultados_10000000_cuda/` y `resultados_10000000_mpi_cuda/`.
 
 Los CSV por escenario de esta corrida (149 MB y 327 MB) no se versionan; el detalle está en `docs/04_sprint3_paralelizacion.md`, sección 9.
 

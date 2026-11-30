@@ -33,14 +33,24 @@ simulador_hibrido: src/main_hibrido.cpp $(COMUNES) $(CABECERAS)
 CUDA_FUENTES := src/gpu.hpp src/nucleo_cuda.hpp src/cuda_comun.hpp
 # rpath: el ejecutable encuentra libcudart sin depender de LD_LIBRARY_PATH (p. ej. lanzado con wsl -- ...).
 CUDA_ENLACE  := -L$(CUDA_HOME)/lib64 -Wl,-rpath,$(CUDA_HOME)/lib64 -lcudart
+# Arquitectura de la GPU. Vacio = la de nvcc por defecto. Para el cluster de dos laptops cada una compila
+# para su tarjeta (cluster_laptops/preparar_nodo.sh lo hace solo), por ejemplo:
+#   make simulador_mpi_cuda CUDA_ARCH=-arch=sm_89                           # RTX 4050 (Ada)
+#   make simulador_mpi_cuda CUDA_ARCH=-arch=sm_61 NVCC_CCBIN=g++-14         # GTX 1050 (Pascal), con CUDA 12.x
+# CUDA 13 ya no genera codigo para Pascal (sm_61): la laptop de la GTX 1050 necesita CUDA 12.x, y CUDA 12
+# no acepta g++ 15, de ahi NVCC_CCBIN. Al cambiar CUDA_ARCH hay que borrar gpu_cuda.o (make clean).
+CUDA_ARCH    ?=
+NVCC_CCBIN   ?=
+NVCCFLAGS    := -std=c++17 -O3 --fmad=false $(CUDA_ARCH) $(if $(NVCC_CCBIN),-ccbin $(NVCC_CCBIN))
 
 gpu_cuda.o: src/gpu.cu src/gpu.hpp src/nucleo_cuda.hpp
-	$(NVCC) -std=c++17 -O3 --fmad=false -c src/gpu.cu -o $@
+	$(NVCC) $(NVCCFLAGS) -c src/gpu.cu -o $@
 
 simulador_cuda: src/main_cuda.cpp gpu_cuda.o $(CUDA_FUENTES) $(COMUNES) $(CABECERAS)
 	$(CXX) $(CXXFLAGS) src/main_cuda.cpp $(COMUNES) gpu_cuda.o -o $@ $(CUDA_ENLACE)
 
-# MPI + CUDA + OpenMP: el proceso 0 usa la GPU y los demas la CPU, todos con el nucleo de nucleo_cuda.hpp.
+# MPI + CUDA + OpenMP: el primer proceso de cada nodo usa la GPU del nodo y los demas la CPU, todos con
+# el nucleo de nucleo_cuda.hpp.
 simulador_mpi_cuda: src/main_mpi_cuda.cpp gpu_cuda.o $(CUDA_FUENTES) $(COMUNES) $(CABECERAS)
 	$(MPICXX) $(CXXFLAGS) -fopenmp -DOMPI_SKIP_MPICXX src/main_mpi_cuda.cpp $(COMUNES) gpu_cuda.o -o $@ $(CUDA_ENLACE)
 
