@@ -1,0 +1,9 @@
+# Cluster de dos laptops para simulador_mpi_cuda (docs/08_cluster_dos_laptops.md).
+# Copiar como cluster_laptops/hostfile y poner las IP reales de cada laptop (ipconfig en Windows).
+#
+# La laptop principal va PRIMERO: ahi se lanza mpirun y corre el proceso 0, que escribe los resultados.
+# Con slots=2 cada laptop recibe 2 procesos: el primero usa su GPU y el segundo su CPU con OpenMP.
+# Laptop principal (RTX 4050)
+192.168.50.1 slots=2
+# Laptop secundaria (GTX 1050)
+192.168.50.2 slots=2

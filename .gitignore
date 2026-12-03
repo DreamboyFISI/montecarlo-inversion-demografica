@@ -10,6 +10,12 @@ MonteCarlo_Go/simulador_go.exe
 MonteCarlo_Paralelo/simulador_omp
 MonteCarlo_Paralelo/simulador_mpi
 MonteCarlo_Paralelo/simulador_hibrido
+MonteCarlo_Paralelo/simulador_cuda
+MonteCarlo_Paralelo/simulador_mpi_cuda
+MonteCarlo_Paralelo/gpu_cuda.o
+
+# Hostfile real del cluster de laptops (IP de cada equipo); se versiona solo hostfile.ejemplo
+MonteCarlo_Paralelo/cluster_laptops/hostfile
 
 # Cachés de Python
 __pycache__/
