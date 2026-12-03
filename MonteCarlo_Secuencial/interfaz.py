@@ -41,6 +41,7 @@ CLUSTERING_BASE = ROOT / "MonteCarlo_Clustering"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from MonteCarlo_Analisis.cluster import PROYECTO_CLUSTER, leer_reparto
 from MonteCarlo_Analisis.panel import PanelAnalisis
 from MonteCarlo_Analisis.procedencia import ruta_visible
 from MonteCarlo_Analisis.resultados import analizar_ejecucion
@@ -57,6 +58,9 @@ GRIS = "#546E7A"
 BLANCO = "#FFFFFF"
 NARANJA = "#FB8C00"
 ROJO = "#E53935"
+
+# Motor que reparte los escenarios entre las laptops del hostfile (docs/08_cluster_dos_laptops.md).
+MOTOR_CLUSTER = "C++ MPI + CUDA + OpenMP (2 laptops)"
 
 
 def entero_positivo(texto: str) -> int:
@@ -227,7 +231,7 @@ class InterfazMonteCarlo(tk.Tk):
         ttk.Label(lateral, text="Motor / Versión:", background=BLANCO).pack(anchor="w")
         self.motor_var = tk.StringVar(value="C++ Secuencial")
         motores = ["C++ Secuencial", "C++ OpenMP", "C++ MPI", "C++ Híbrido (MPI+OpenMP)", "Go",
-                   "C++ CUDA (GPU)", "C++ MPI + CUDA + OpenMP"]
+                   "C++ CUDA (GPU)", "C++ MPI + CUDA + OpenMP", MOTOR_CLUSTER]
         selector_motor = ttk.Combobox(lateral, textvariable=self.motor_var, values=motores, state="readonly")
         selector_motor.pack(fill="x", pady=(3, 10))
         selector_motor.bind("<<ComboboxSelected>>", lambda _e: self._actualizar_estimacion())
@@ -237,9 +241,21 @@ class InterfazMonteCarlo(tk.Tk):
         self.procesos_var = tk.StringVar(value="2")
         self.hilos_var = tk.StringVar(value="2")
         ttk.Label(recursos, text="Procesos MPI:", background=BLANCO).pack(side="left")
-        ttk.Spinbox(recursos, from_=1, to=4096, width=4, textvariable=self.procesos_var).pack(side="left")
+        self.procesos_spin = ttk.Spinbox(recursos, from_=1, to=4096, width=4, textvariable=self.procesos_var)
+        self.procesos_spin.pack(side="left")
         ttk.Label(recursos, text=" Hilos:", background=BLANCO).pack(side="left")
-        ttk.Spinbox(recursos, from_=1, to=4096, width=4, textvariable=self.hilos_var).pack(side="left")
+        self.hilos_spin = ttk.Spinbox(recursos, from_=1, to=4096, width=4, textvariable=self.hilos_var)
+        self.hilos_spin.pack(side="left")
+
+        # Cluster de laptops: con ese motor, esta fila sustituye a la de procesos e hilos, que los fijan
+        # el hostfile y cada nodo. La ruta es la del proyecto dentro de WSL, la misma en todas las laptops.
+        self.recursos = recursos
+        self.cluster_var = tk.StringVar(value=PROYECTO_CLUSTER)
+        self.cluster_frame = ttk.Frame(lateral, style="Card.TFrame")
+        ttk.Label(self.cluster_frame, text="Ruta WSL:", background=BLANCO).pack(side="left")
+        self.verificar_btn = ttk.Button(self.cluster_frame, text="Verificar", width=9, command=self.verificar_cluster)
+        self.verificar_btn.pack(side="right", padx=(4, 0))
+        ttk.Entry(self.cluster_frame, textvariable=self.cluster_var).pack(side="left", fill="x", expand=True)
 
         # Muestreo rapido: binomial por inversion/BTRS y corte en la primera inversion. Solo C++; las
         # versiones con GPU lo usan siempre.
@@ -310,6 +326,8 @@ class InterfazMonteCarlo(tk.Tk):
         self.figura = Figure(figsize=(7.5, 3.8), dpi=100, facecolor=BLANCO)
         self.eje = self.figura.add_subplot(111)
         self.canvas = FigureCanvasTkAgg(self.figura, master=principal)
+        # Altura pedida baja: el grafico ocupa el espacio que sobre y cede sitio a la tabla de reparto.
+        self.canvas.get_tk_widget().configure(height=230)
         self.canvas.get_tk_widget().pack(fill="both", expand=True, pady=(6, 0))
         self.canvas.mpl_connect("motion_notify_event", self._mostrar_punto)
         self.anotacion = None
@@ -333,6 +351,22 @@ class InterfazMonteCarlo(tk.Tk):
             var = tk.StringVar(value="--")
             ttk.Label(tarjeta, textvariable=var, style="CardValue.TLabel").pack(anchor="w", pady=(1, 0))
             self.metricas_vars[nombre] = var
+
+        # Reparto por proceso de MPI + CUDA (una fila por GPU o CPU de cada equipo). Solo aparece
+        # cuando la ejecucion cargada trae reparto.csv.
+        self.reparto_frame = ttk.Frame(principal, style="Card.TFrame")
+        self.reparto_titulo = tk.StringVar(value="REPARTO DEL TRABAJO ENTRE PROCESOS")
+        ttk.Label(self.reparto_frame, textvariable=self.reparto_titulo, style="CardTitle.TLabel").pack(anchor="w", pady=(0, 4))
+        columnas_r = ("proceso", "equipo", "dispositivo", "escenarios", "porcentaje", "velocidad", "computo")
+        self.tree_reparto = ttk.Treeview(self.reparto_frame, columns=columnas_r, show="headings", height=4)
+        for col, texto, ancho, ancla in (
+                ("proceso", "Proceso", 60, "center"), ("equipo", "Equipo (nodo)", 150, "w"),
+                ("dispositivo", "Dispositivo", 270, "w"), ("escenarios", "Escenarios", 100, "e"),
+                ("porcentaje", "% del total", 80, "e"), ("velocidad", "Velocidad (esc/s)", 115, "e"),
+                ("computo", "Cómputo (s)", 85, "e")):
+            self.tree_reparto.heading(col, text=texto)
+            self.tree_reparto.column(col, width=ancho, anchor=ancla)
+        self.tree_reparto.pack(fill="x")
 
     # =========================================================================
     # PESTAÑA 2: CLUSTERING Y REGÍMENES DEMOGRÁFICOS (S11-S12)
@@ -576,6 +610,14 @@ class InterfazMonteCarlo(tk.Tk):
             return
         motor = self.motor_var.get()
         gpu = "CUDA" in motor
+        cluster = motor == MOTOR_CLUSTER
+        if hasattr(self, "cluster_frame"):
+            if cluster:
+                self.recursos.pack_forget()
+                self.cluster_frame.pack(fill="x", pady=(0, 6), before=self.rapido_chk)
+            else:
+                self.cluster_frame.pack_forget()
+                self.recursos.pack(fill="x", pady=(0, 6), before=self.rapido_chk)
         # Las versiones con GPU solo existen con muestreo rapido; Go solo con el estandar.
         if hasattr(self, "rapido_chk"):
             forzado = gpu or motor == "Go"
@@ -592,6 +634,10 @@ class InterfazMonteCarlo(tk.Tk):
         rapido = gpu or (hasattr(self, "rapido_var") and self.rapido_var.get())
         lento = n > 100_000 and not rapido
         nota = ""
+        if cluster:
+            self.aviso_var.set("Clúster: reparte los escenarios entre las laptops del hostfile (GPU y CPU de cada una).")
+            self.aviso.configure(fg=GRIS)
+            return
         if gpu:
             nota = ("\nGPU: requiere una tarjeta NVIDIA y simulador_cuda / simulador_mpi_cuda compilados en WSL."
                     "\nMPI + CUDA: el proceso 0 usa la GPU y los demás la CPU con esos hilos."
@@ -621,10 +667,14 @@ class InterfazMonteCarlo(tk.Tk):
         codigos = {
             "C++ Secuencial": "sec", "C++ OpenMP": "omp", "C++ MPI": "mpi",
             "C++ Híbrido (MPI+OpenMP)": "hib", "Go": "go",
-            "C++ CUDA (GPU)": "cuda", "C++ MPI + CUDA + OpenMP": "mpicuda",
+            "C++ CUDA (GPU)": "cuda", "C++ MPI + CUDA + OpenMP": "mpicuda", MOTOR_CLUSTER: "laptops",
         }
         marca = datetime.now().strftime("%m%d_%H%M%S_%f")[:18]
         salida_rel = Path("resultados_interfaz") / f"r_{codigos.get(motor, 'sim')}_{escenarios}_{marca}"
+
+        if motor == MOTOR_CLUSTER:
+            self._ejecutar_cluster(escenarios, config, BASE / salida_rel)
+            return
 
         version = {"C++ Secuencial": "secuencial", "C++ OpenMP": "openmp", "C++ MPI": "mpi",
                    "C++ Híbrido (MPI+OpenMP)": "hibrido", "Go": "go",
@@ -656,6 +706,49 @@ class InterfazMonteCarlo(tk.Tk):
                             f"{' (muestreo rápido)' if rapido else ''}...")
         threading.Thread(target=self._ejecutar_hilo, args=(comando, salida, ROOT), daemon=True).start()
 
+    def _ejecutar_cluster(self, escenarios: int, config: Path, salida: Path) -> None:
+        """Lanza simulador_mpi_cuda en todas las laptops del hostfile y carga el resultado."""
+        proyecto = self.cluster_var.get().strip()
+        if not proyecto.startswith("/"):
+            messagebox.showerror("Clúster", "Indique la ruta del proyecto dentro de WSL, por ejemplo\n"
+                                            f"{PROYECTO_CLUSTER}")
+            return
+        usar_wsl = sys.platform == "win32"
+        ruta = ruta_a_wsl if usar_wsl else str
+        argumentos = ["cluster", "--config", config.name, "--escenarios", str(escenarios),
+                      "--salida", ruta(salida), "--proyecto", proyecto]
+        comando = self._comando_s13(argumentos, usar_wsl)
+        self._ocupado(True)
+        self.progreso.start(12)
+        self.estado_var.set(f"Ejecutando {escenarios:,} escenarios en el clúster de laptops...")
+        threading.Thread(target=self._ejecutar_hilo, args=(comando, salida, ROOT), daemon=True).start()
+
+    def verificar_cluster(self) -> None:
+        """Comprueba SSH, GPU, binario, datos y OpenMPI de cada nodo sin simular nada."""
+        if self.trabajo_activo:
+            return
+        proyecto = self.cluster_var.get().strip()
+        comando = self._comando_s13(["verificar-cluster", "--proyecto", proyecto], sys.platform == "win32")
+        self._ocupado(True)
+        self.progreso.start(12)
+        self.estado_var.set("Verificando los nodos del clúster...")
+        threading.Thread(target=self._verificar_hilo, args=(comando,), daemon=True).start()
+
+    def _verificar_hilo(self, comando: list[str]) -> None:
+        try:
+            completado = subprocess.run(comando, cwd=ROOT, capture_output=True, text=True, env=ENTORNO_WSL,
+                                       encoding="utf-8", errors="replace", check=False, timeout=120)
+            if completado.returncode != 0:
+                det = completado.stderr.strip() or completado.stdout.strip() or "No se pudo verificar el clúster"
+                self.cola.put(("error", explicar_error_wsl(det, comando)))
+            else:
+                self.cola.put(("verificado", completado.stdout.strip()))
+        except subprocess.TimeoutExpired:
+            self.cola.put(("error", "El clúster no respondió en 2 minutos. Revise el cable, la otra laptop "
+                                    "y el servidor SSH (docs/08_cluster_dos_laptops.md)."))
+        except Exception as exc:
+            self.cola.put(("error", str(exc)))
+
     def _comando_s13(self, argumentos: list[str], usar_wsl: bool) -> list[str]:
         entrada = ROOT / "MonteCarlo_Analisis" / "cli.py"
         if usar_wsl:
@@ -665,6 +758,7 @@ class InterfazMonteCarlo(tk.Tk):
     def _ocupado(self, valor: bool) -> None:
         self.trabajo_activo = valor
         self.ejecutar_btn.state(["disabled"] if valor else ["!disabled"])
+        self.verificar_btn.state(["disabled"] if valor else ["!disabled"])
         self.panel_analisis.campana_btn.state(["disabled"] if valor else ["!disabled"])
 
     def _lanzar_campana(self, opciones: dict) -> None:
@@ -731,6 +825,9 @@ class InterfazMonteCarlo(tk.Tk):
                     carpeta = Path(dato)
                     self.cargar_resultados(carpeta)
                     self.estado_var.set(f"Terminado. Resultados en: {carpeta.name}")
+                elif tipo == "verificado":
+                    self.estado_var.set("Clúster verificado: todos los nodos responden.")
+                    messagebox.showinfo("Clúster verificado", str(dato))
                 elif tipo == "campana_fin":
                     self.panel_analisis.cargar_campana(Path(dato))
                     self.estado_var.set(f"Campaña completada: {ruta_visible(dato)}")
@@ -806,8 +903,34 @@ class InterfazMonteCarlo(tk.Tk):
             self.resumen_var.set("No se registraron cruces demográficos dentro del horizonte.")
             self.intervalos_var.set("")
 
+        self._mostrar_reparto(carpeta)
         self.dibujar()
         self.panel_analisis.mostrar_ejecucion(analisis)
+
+    def _mostrar_reparto(self, carpeta: Path) -> None:
+        """Tabla de reparto de MPI + CUDA; se oculta si la ejecucion no la trae."""
+        self.tree_reparto.delete(*self.tree_reparto.get_children())
+        try:
+            filas = leer_reparto(carpeta)
+        except (OSError, ValueError):
+            filas = []
+        if not filas:
+            self.reparto_frame.pack_forget()
+            return
+        equipos = list(dict.fromkeys(f["equipo"] for f in filas))
+        for f in filas:
+            self.tree_reparto.insert("", "end", values=(
+                f["proceso"], f["equipo"], f["dispositivo"],
+                f"{int(f['escenarios']):,}".replace(",", " "), f"{float(f['porcentaje']):.2f} %",
+                f"{float(f['escenarios_por_segundo']):,.0f}".replace(",", " "),
+                f"{float(f['segundos_computo']):.2f}"))
+        self.tree_reparto.configure(height=min(len(filas), 6))
+        if len(equipos) > 1:
+            self.reparto_titulo.set(f"REPARTO DEL TRABAJO ENTRE {len(equipos)} EQUIPOS: " + ", ".join(equipos))
+            self.version_actual += f" · {len(equipos)} equipos"
+        else:
+            self.reparto_titulo.set(f"REPARTO DEL TRABAJO EN {equipos[0]}")
+        self.reparto_frame.pack(fill="x", pady=(0, 6))
 
     def dibujar(self) -> None:
         self.anotacion = None

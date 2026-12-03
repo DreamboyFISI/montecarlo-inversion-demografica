@@ -1,0 +1,2 @@
+version,procesos,hilos,escenarios,horizonte,segundos_carga,segundos_simulacion,segundos_total,segundos_cpu,ms_por_escenario,escenarios_por_segundo,escenario_anios_por_segundo,memoria_pico_mib,segundos_comunicacion
+mpi_cuda,4,15,1000000,40,0.724486407,7.38796415,8.11847703,157.574263,0.00738796415,135355.286,5414211.44,140.386719,0.261097683
