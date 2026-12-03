@@ -9,6 +9,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from MonteCarlo_Analisis.cluster import PROYECTO_CLUSTER, ejecutar_cluster, verificar_cluster
 from MonteCarlo_Analisis.ejecucion import ejecutar, ejecutar_campana
 from MonteCarlo_Analisis.informes import (exportar_comparacion, exportar_ejecucion,
                                         informe_comparacion, informe_ejecucion)
@@ -50,6 +51,17 @@ def parser() -> argparse.ArgumentParser:
                          default=["openmp", "mpi", "hibrido"])
     campana.add_argument("--p", nargs="+", type=int, default=[1, 2])
     campana.add_argument("--hibridos", nargs="+", type=pareja, default=[(1, 2)])
+    cluster = sub.add_parser("cluster", help="Ejecutar simulador_mpi_cuda en el cluster de laptops (docs/08)")
+    cluster.add_argument("--config", default="config_incertidumbre.ini",
+                         help="Nombre del .ini dentro de MonteCarlo_Secuencial de la copia del cluster")
+    cluster.add_argument("--escenarios", type=int, default=1000000)
+    cluster.add_argument("--salida", required=True, type=Path,
+                         help="Carpeta nueva para los archivos livianos y el reparto por proceso")
+    verificar = sub.add_parser("verificar-cluster", help="Comprobar SSH, GPU, binario y OpenMPI de cada nodo")
+    for comando in (cluster, verificar):
+        comando.add_argument("--proyecto", default=PROYECTO_CLUSTER,
+                             help="Ruta del proyecto, la misma en todas las laptops")
+        comando.add_argument("--hostfile", help="Hostfile alternativo (por defecto cluster_laptops/hostfile)")
     for comando in (lanzar, campana):
         comando.add_argument("--config", type=Path, default=ROOT / "MonteCarlo_Secuencial/config_incertidumbre.ini")
         comando.add_argument("--datos", type=Path, default=ROOT / "MonteCarlo_Secuencial/datos")
@@ -80,6 +92,11 @@ def main(argv=None) -> int:
             salida = ejecutar(a.version, a.config, a.datos, a.salida, a.escenarios, a.procesos,
                               a.hilos, a.permitir_sobresuscripcion, muestreo=a.muestreo)
             print(informe_ejecucion(analizar_ejecucion(salida)))
+        elif a.accion == "cluster":
+            salida = ejecutar_cluster(a.config, a.salida, a.escenarios, a.proyecto, a.hostfile)
+            print(informe_ejecucion(analizar_ejecucion(salida)))
+        elif a.accion == "verificar-cluster":
+            print(verificar_cluster(a.proyecto, a.hostfile))
         else:
             salida = ejecutar_campana(a.config, a.datos, a.salida, a.escenarios, a.repeticiones,
                                       a.versiones, a.p, a.hibridos, a.permitir_sobresuscripcion)

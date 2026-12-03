@@ -125,6 +125,15 @@ Proceso 3 [laptop-1050] (CPU, 3 hilos): ...
 
 Si la calibración fue buena, los cuatro tiempos de cómputo son parecidos. La línea `Version:` de `resumen.txt` indica cuántos nodos y GPU participaron y qué parte de los escenarios hizo cada GPU.
 
+### Desde la interfaz gráfica
+
+`python interfaz.py`, pestaña de simulación, motor **«C++ MPI + CUDA + OpenMP (2 laptops)»**. Usa la copia del proyecto de la ruta indicada (la misma en todas las laptops) y el `cluster_laptops/hostfile` de esa copia, así que antes hay que haber hecho los pasos de arriba. **«Verificar clúster»** equivale a `ejecutar_laptops.sh verificar` y **«Ejecutar Simulación»**, a `ejecutar_laptops.sh <escenarios> <config>`. Al terminar, la tabla de reparto muestra una fila por proceso con su equipo. También se puede lanzar sin ventana:
+
+```bash
+python3 MonteCarlo_Analisis/cli.py verificar-cluster
+python3 MonteCarlo_Analisis/cli.py cluster --escenarios 1000000 --salida salidas_s13/cluster_1M
+```
+
 ## 6. Qué medir para el informe
 
 - Una laptop sola (`./docker/ejecutar_cuda.sh 10000000 config_incertidumbre.ini 4 5`, o `ejecutar_laptops.sh` con un hostfile de un solo nodo) frente a las dos laptops, con el mismo R.
