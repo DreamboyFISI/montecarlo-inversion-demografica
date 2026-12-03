@@ -9,6 +9,7 @@ import time
 import uuid
 from pathlib import Path
 
+from .cluster import guardar_reparto
 from .procedencia import (CRITERIO, PROTEGIDOS, ROOT, ahora, capturar_contexto, cpus_disponibles,
                           firma, guardar_json, huella, rutas_binarios)
 from .resultados import analizar_ejecucion, entero, leer_metricas
@@ -102,6 +103,8 @@ def ejecutar(version: str, config: Path | str, datos: Path | str, salida: Path |
     externo = time.perf_counter() - t
     if salida.is_dir():
         (salida / "ejecucion.log").write_text(completado.stdout + "\n" + completado.stderr, encoding="utf-8")
+        if version == "mpi_cuda":
+            guardar_reparto(salida, completado.stdout)  # GPU y CPU de este equipo, para la interfaz
     if completado.returncode != 0:
         raise RuntimeError(f"Fallo {version} (codigo {completado.returncode}):\n"
                            f"{completado.stderr.strip() or completado.stdout.strip()}")

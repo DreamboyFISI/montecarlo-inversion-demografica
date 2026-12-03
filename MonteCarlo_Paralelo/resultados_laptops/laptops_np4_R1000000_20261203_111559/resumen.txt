@@ -1,0 +1,50 @@
+ESTADO: PARAMETROS_CONFIGURADOS
+Resultados de uso academico basados en los parametros configurados.
+Version: C++17 + MPI + CUDA + OpenMP, 4 procesos en 2 nodos (DESKTOP-DJM696P, nodo2): GPU en el 0 (NVIDIA GeForce RTX 4050 Laptop GPU en DESKTOP-DJM696P, 47.4 % de los escenarios), el 2 (NVIDIA GeForce GTX 1050 Ti en nodo2, 18.9 % de los escenarios) y los demas en CPU con 15 (proceso 1), 7 (proceso 3) hilos, generador xoroshiro128++. Muestreo rapido.
+Poblacion inicial: 32706028
+Menores de 15: 7429471
+65 o mas: 3440272
+Escenarios completados: 1000000
+Horizonte: 40
+Con inversion: 993541
+Sin inversion: 6459
+Probabilidad de inversion: 0.993541
+Probabilidad sin inversion: 0.006459
+Primer anio de inversion (escenarios con inversion): minimo 2044, media 2054.50317601, maximo 2065
+Segundos simulacion y escritura de escenarios: 7.851347918
+Segundos hasta resumen: 8.64529579
+--- Metricas de rendimiento (MPI + CUDA + OpenMP, Tp) ---
+Procesos x hilos: 4 x 15
+Segundos carga de datos: 0.790882
+Segundos simulacion y escritura de escenarios: 7.851348
+Segundos hasta resumen (Tp total): 8.645296
+Segundos de CPU del proceso: 167.790139
+Milisegundos por escenario: 0.007851
+Escenarios por segundo: 127366.664991
+Escenario-anios por segundo: 5094666.599642
+Memoria pico (MiB): 140.359375
+Segundos de espera + comunicacion (MPI_Gatherv): 0.585163
+--- Distribucion del primer anio de inversion p(T = y) ---
+2044         1  0.0000  
+2045         7  0.0000  
+2046        37  0.0000  
+2047       241  0.0002  
+2048      1295  0.0013  
+2049      5477  0.0055  #
+2050     17732  0.0177  ####
+2051     53456  0.0535  ############
+2052    106315  0.1063  #######################
+2053    158023  0.1580  ###################################
+2054    181486  0.1815  ########################################
+2055    165897  0.1659  #####################################
+2056    128920  0.1289  ############################
+2057     80048  0.0800  ##################
+2058     45590  0.0456  ##########
+2059     24836  0.0248  #####
+2060     13322  0.0133  ###
+2061      4425  0.0044  #
+2062      2741  0.0027  #
+2063      1826  0.0018  
+2064      1130  0.0011  
+2065       736  0.0007  
+Media 2054.50, desviacion 2.30 anios, rango 2044-2065; sin inversion: 6459 de 1000000 (0.65 %)
