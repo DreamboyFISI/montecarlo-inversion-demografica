@@ -11,12 +11,14 @@ Proyecto del curso Programación Paralela y Concurrente. Abordamos la paraleliza
 3. [Versión secuencial (S7–S9)](#versión-secuencial-s7s9)
 4. [Versiones paralelas: OpenMP y MPI (S10)](#versiones-paralelas-openmp-y-mpi-s10)
 5. [Clúster MPI con Docker Compose (S10)](#clúster-mpi-con-docker-compose-s10)
+   - [Clúster de dos laptops con GPU (MPI + CUDA)](#clúster-de-dos-laptops-con-gpu-mpi--cuda)
 6. [Archivos de salida](#archivos-de-salida)
 7. [Incertidumbre macro por escenario](#incertidumbre-macro-por-escenario)
 8. [Métricas de rendimiento](#métricas-de-rendimiento)
 9. [Versión Go](#versión-go)
 10. [Clustering de escenarios (S11–S12)](#clustering-de-escenarios-s11s12)
 11. [Documentación Scrum](#documentación-scrum)
+12. [Análisis de resultados y rendimiento (S13)](#análisis-de-resultados-y-rendimiento-s13)
 
 ## Estructura del repositorio
 
@@ -29,7 +31,7 @@ Proyecto del curso Programación Paralela y Concurrente. Abordamos la paraleliza
 | `MonteCarlo_Secuencial/src/modelo.*` | Núcleo: `simular_anio` (Poisson, binomiales, envejecimiento, balance) | S7 |
 | `MonteCarlo_Secuencial/src/escenario.*` | Un escenario completo (`simular_escenario`) y escritura ordenada de `escenarios.csv` / `factores_escenarios.csv`; lo comparten las tres versiones | S10 |
 | `MonteCarlo_Secuencial/src/salida.*` | Argumentos, carpeta de salida, distribución, resumen, SVG y métricas; lo comparten las tres versiones | S10 |
-| `MonteCarlo_Secuencial/src/pruebas.*` | 12 pruebas controladas con resultado conocido | S9 |
+| `MonteCarlo_Secuencial/src/pruebas.*` | 14 pruebas controladas con resultado conocido (12 del modelo y 2 del muestreo rápido) | S9 |
 | `MonteCarlo_Secuencial/src/grafico.hpp` | Histograma del año de inversión en SVG (`distribucion_anio.svg`) y en texto | S9 |
 | `MonteCarlo_Secuencial/src/metricas.hpp` | Tiempo de pared por fase, CPU, memoria pico, ms/escenario, escenarios/s → `metricas.csv` | S9 |
 | `MonteCarlo_Secuencial/src/main.cpp` | Bucle Monte Carlo secuencial | S7 |
@@ -43,7 +45,7 @@ Proyecto del curso Programación Paralela y Concurrente. Abordamos la paraleliza
 | `MonteCarlo_Secuencial/resultados_demo/`, `graficos/` | Ejecución de referencia (1 000 escenarios, semilla 12345) y sus gráficos | S7 |
 | `MonteCarlo_Secuencial/resultados_incertidumbre/`, `graficos_incertidumbre/` | 10 000 escenarios con incertidumbre macro y sus gráficos | S9 |
 | `MonteCarlo_Secuencial/linea_base/` | T1 medido: `metricas_secuencial.csv`, `metricas_crudas.csv`, `linea_base.md`, `linea_base_tiempos.png` | S9 |
-| `MonteCarlo_Secuencial/interfaz.py` | Interfaz gráfica (Tkinter) que ejecuta el simulador C++ o Go y muestra los resultados | extra |
+| `MonteCarlo_Secuencial/interfaz.py` | Interfaz gráfica (Tkinter) que ejecuta el simulador C++ (CPU o GPU) o Go y muestra los resultados | extra |
 | `MonteCarlo_Paralelo/src/main_openmp.cpp` | Bucle Monte Carlo con OpenMP | S10 |
 | `MonteCarlo_Paralelo/src/main_mpi.cpp` | Bucle Monte Carlo con MPI | S10 |
 | `MonteCarlo_Paralelo/src/main_hibrido.cpp` | Bucle Monte Carlo híbrido MPI + OpenMP | S11 |
@@ -53,9 +55,11 @@ Proyecto del curso Programación Paralela y Concurrente. Abordamos la paraleliza
 | `MonteCarlo_Paralelo/docker/Dockerfile` | Imagen Ubuntu 24.04 con g++, OpenMPI y SSH; compila las tres versiones y corre las pruebas | S10 |
 | `MonteCarlo_Paralelo/docker-compose.yml`, `hostfile` | Clúster MPI de 4 nodos (contenedores) con 2 CPU cada uno | S10 |
 | `MonteCarlo_Paralelo/docker/ejecutar_cluster.sh` | Lanza `mpirun` en el clúster (MPI puro o híbrido); resultados en `resultados_cluster/` | S10–S12 |
+| `MonteCarlo_Paralelo/cluster_laptops/` | Clúster de dos laptops con GPU: `hostfile.ejemplo`, `preparar_nodo.sh` (compila para la GPU de cada laptop y la prueba) y `ejecutar_laptops.sh` (verificar, sincronizar y lanzar `mpirun`) | extra |
 | `MonteCarlo_Paralelo/resultados_10000000/` | Resumen, distribución, gráfico y métricas de la corrida de 10 millones de escenarios | S12 |
 | `MonteCarlo_Go/` | Implementación secuencial alternativa en Go | extra |
 | `MonteCarlo_Clustering/` | Segmentación de escenarios (K-Means, Ward, DBSCAN) y perfiles de edad con métricas y gráficos | S11–S12 |
+| `MonteCarlo_Analisis/` | Análisis dinámico de cada ejecución, campañas C++ comparables, procedencia e informes exportables | S13 |
 
 ## Inicio rápido con Docker
 
@@ -65,7 +69,7 @@ No hace falta instalar compiladores. Desde la raíz del repositorio:
 docker build -f MonteCarlo_Paralelo/docker/Dockerfile -t montecarlo-demografia .
 ```
 
-La construcción compila el secuencial, OpenMP y MPI y corre las 12 pruebas controladas. Si alguna falla, la imagen no se construye.
+La construcción compila el secuencial, OpenMP y MPI y corre las 14 pruebas controladas. Si alguna falla, la imagen no se construye.
 
 ```bash
 # Verificar que OpenMP y MPI reproducen exactamente al secuencial
@@ -109,7 +113,7 @@ Equivale a `g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic src/*.cpp -o simulador`.
 ./simulador --self-test --datos datos
 ```
 
-Deben aparecer las 12 pruebas con `[OK]` y la línea `Pruebas controladas: OK (12 de 12)`.
+Deben aparecer las 14 pruebas con `[OK]` y la línea `Pruebas controladas: OK (14 de 14)`.
 
 ### Simulación
 
@@ -136,6 +140,24 @@ python interfaz.py
 ```
 
 Ejecuta `simulador.exe` (Windows) o `simulador` (Linux/macOS), o bien la versión Go, y presenta los CSV producidos.
+
+En la pestaña de simulación se elige el motor: C++ secuencial, OpenMP, MPI, híbrido, Go, **CUDA (GPU)** o **MPI + CUDA + OpenMP**. La casilla **«Muestreo rápido»** añade `--muestreo rapido` a los motores C++ de CPU; en los dos motores con GPU queda marcada y bloqueada (es su único modo) y en Go, desmarcada. Las ejecuciones con muestreo rápido o con GPU se muestran con un aviso: son estadísticamente equivalentes a las estándar, no idénticas, y no entran en las campañas de speedup de la pestaña S13.
+
+En Windows, la interfaz lanza OpenMP, MPI, híbrido, CUDA y MPI + CUDA dentro de WSL (distribución `Ubuntu`), así que esos ejecutables deben estar compilados ahí. Secuencial y Go usan su `.exe` nativo (`simulador.exe`, `simulador_go.exe`) si está compilado; si no, también se lanzan por WSL con el binario de Linux (`make secuencial` y `go build -o simulador_go ./cmd/simulador` dentro de WSL). Para los dos de GPU hace falta, además, el compilador `nvcc` (paquete `cuda-toolkit` del repositorio de NVIDIA para WSL-Ubuntu; la GPU la expone el controlador de Windows):
+
+```bash
+cd MonteCarlo_Paralelo
+make simulador_cuda simulador_mpi_cuda     # no forman parte de make all
+```
+
+Combinaciones probadas:
+
+| Entorno | Compilador de CUDA | Notas |
+|---|---|---|
+| Docker `nvidia/cuda:12.6.3-devel-ubuntu24.04` (`docker/ejecutar_cuda.sh`) | nvcc 12.6, g++ 13 | Sin ajustes |
+| WSL Ubuntu 26.04, controlador NVIDIA 582 | nvcc 13.0 (`cuda-nvcc-13-0`, `cuda-cudart-dev-13-0`), g++ 15 | Ver abajo |
+
+En Ubuntu 26.04 la versión de `nvcc` depende del controlador de Windows: las 13.2 y 13.3 compilan sin cambios, pero su código solo lo acepta un controlador más nuevo que el 582 (`the provided PTX was compiled with an unsupported toolchain`); las 12.9, 13.0 y 13.1 las acepta el controlador, pero sus cabeceras chocan con glibc reciente (`exception specification is incompatible` en `rsqrt`). Con el controlador 582 se usó la 13.0 añadiendo `noexcept (true)` a las declaraciones `extern` de `rsqrt` y `rsqrtf` en `/usr/local/cuda-13.0/targets/x86_64-linux/include/crt/math_functions.h`, que es lo que traen las versiones posteriores. Con un controlador actualizado basta instalar la 13.3. `nvcc` debe invocarse por su ruta real (`/usr/local/cuda/bin` en el `PATH` o un script envoltorio), no por un enlace simbólico, porque localiza sus cabeceras a partir de ella. El lanzador equivalente por consola es `python3 MonteCarlo_Analisis/cli.py ejecutar --version cuda|mpi_cuda ...` y, para el muestreo, `--muestreo rapido`.
 
 ### Resultado de la ejecución de referencia
 
@@ -199,6 +221,21 @@ Detalles del clúster:
 - `btl_tcp_if_include=eth0` hace que la comunicación entre nodos use la red del clúster.
 - Cada nodo tiene `cpus: 2` y el `hostfile` declara `slots=2`.
 
+## Clúster de dos laptops con GPU (MPI + CUDA)
+
+`simulador_mpi_cuda` también corre en un clúster real de dos laptops: una con una RTX 4050 y otra con una GTX 1050, conectadas por cable o por la misma red local. En cada laptop, el primer proceso usa su GPU y los demás su CPU con OpenMP. La calibración reparte los escenarios según la velocidad de cada proceso, y el proceso 0 (en la laptop principal) reúne y escribe los resultados. Dentro de WSL, en la laptop principal:
+
+```bash
+cd MonteCarlo_Paralelo
+cp cluster_laptops/hostfile.ejemplo cluster_laptops/hostfile      # IP de las laptops, la principal primero
+./cluster_laptops/preparar_nodo.sh                  # compila para la GPU de esta laptop y corre las pruebas
+./cluster_laptops/ejecutar_laptops.sh sincronizar   # copia el código a la otra laptop y lo compila allí
+./cluster_laptops/ejecutar_laptops.sh verificar     # SSH, GPU, binario, datos y OpenMPI de cada nodo
+./cluster_laptops/ejecutar_laptops.sh 10000000      # resultados en resultados_laptops/
+```
+
+Las dos laptops necesitan el mismo Ubuntu en WSL (la misma versión de OpenMPI), el proyecto en la misma ruta, WSL en modo de red reflejado y SSH sin contraseña. La GTX 1050 (Pascal, `sm_61`) necesita **CUDA 12.x**, porque CUDA 13 ya no genera código para esa arquitectura. La guía completa (red, firewall, SSH, CUDA y problemas conocidos) está en `docs/08_cluster_dos_laptops.md`.
+
 ## Archivos de salida
 
 Las tres versiones escriben los mismos archivos:
@@ -254,6 +291,10 @@ docker compose up -d --build
 - **Error estándar de la media**: 0,00073 años (IC 95 %: 2054,5027–2054,5056);
 - **Sin inversión en el horizonte**: 65 230 de 10 000 000 (0,652 %);
 - **Memoria pico (RSS)**: 254 MiB (el proceso 0 reúne los 10⁷ resultados).
+
+Con el quinto argumento `rapido` (`./docker/ejecutar_cluster.sh 4 10000000 config_incertidumbre.ini 2 rapido`) la misma corrida tarda **383,7 s (6,4 min)**, y **243,1 s (4,1 min)** con 4 × 4 hilos y `-O3 -march=native` (`CPUS_POR_NODO=4 OPTIMIZACION="-O3 -march=native -ffp-contract=off" docker compose up -d --build`): el simulador recibe `--muestreo rapido`, que usa una binomial exacta de bajo costo (inversión/BTRS) y corta cada escenario en su primera inversión. El resultado es estadísticamente equivalente al estándar (media 2054,504, desviación 2,304, sin inversión 0,652 %), pero no idéntico byte a byte; el modo estándar sigue siendo el predeterminado. Detalle en `docs/04_sprint3_paralelizacion.md`, sección 9.1, y archivos en `MonteCarlo_Paralelo/resultados_10000000_rapido/`.
+
+**Versión CUDA (extra).** `simulador_cuda` ejecuta un hilo de GPU por escenario y completa los mismos 10 000 000 de escenarios en **158,2 s (2,6 min)** en una RTX 4050 Laptop (`./docker/ejecutar_cuda.sh 10000000`, desde `MonteCarlo_Paralelo/`). Usa otro generador (xoroshiro128++), así que es estadísticamente equivalente a las versiones de CPU, no idéntica. `simulador_mpi_cuda` combina MPI + CUDA + OpenMP (en cada equipo, el primer proceso en la GPU y los demás en la CPU, con reparto proporcional a la velocidad medida de cada uno; también en dos laptops, ver `docs/08_cluster_dos_laptops.md`) y baja a **123,1 s (2,1 min)** con `./docker/ejecutar_cuda.sh 10000000 config_incertidumbre.ini 4 5`. Detalle en `docs/04_sprint3_paralelizacion.md`, sección 10, y archivos en `MonteCarlo_Paralelo/resultados_10000000_cuda/` y `resultados_10000000_mpi_cuda/`.
 
 Los CSV por escenario de esta corrida (149 MB y 327 MB) no se versionan; el detalle está en `docs/04_sprint3_paralelizacion.md`, sección 9.
 
@@ -356,4 +397,37 @@ python3 MonteCarlo_Clustering/scripts/clustering_edades.py \
 | `docs/04_sprint3_paralelizacion.md`: análisis de Foster, OpenMP, MPI, Docker, verificación, rendimiento y ejecución de 10 millones de escenarios | S10–S12 |
 | `docs/05_registro_scrum.md`: Sprint Planning y Review de los sprints 1–3 | S4–S12 |
 | `docs/06_clustering.md`: clustering de escenarios (K-Means, Hierarchical, DBSCAN), perfiles de edad, análisis de sensibilidad y estabilidad | S11–S12 |
+| `docs/07_analisis_s13.md`: metodología estadística, comparabilidad, campañas e interfaz de análisis | S13 |
 | `docs/cronograma.png`: cronograma Scrum del proyecto; se regenera con `python docs/generar_cronograma.py` | S4–S15 |
+
+## Análisis de resultados y rendimiento (S13)
+
+La pestaña **«4. Análisis S13»** de `python interfaz.py` analiza la ejecución que se acaba
+de completar o cargar. Presenta probabilidades, cuantiles, error Monte Carlo, intervalos
+y límites del modelo; permite exportar Markdown, CSV, JSON y PNG.
+
+La comparación de rendimiento se hace con una **campaña separada**, en el mismo equipo
+y entorno, con T1 secuencial, repeticiones y comprobación de resultados equivalentes.
+Incluye OpenMP, MPI e híbrido, con speedup, eficiencia, costo, Karp–Flatt y Amdahl.
+No usa tiempos fijos de otras computadoras. Las salidas históricas sin procedencia
+se analizan de forma descriptiva, sin inventar un speedup.
+
+Desde la raíz, dentro de WSL/Linux y con los C++ compilados:
+
+```bash
+# Leer los resultados guardados de S12, sin volver a simular 10 millones
+python -m MonteCarlo_Analisis analizar MonteCarlo_Paralelo/resultados_10000000 \
+    --salida salidas_s13/mi_informe_10m
+
+# Campaña pequeña; aumentar R y ajustar trabajadores para la medición final
+python -m MonteCarlo_Analisis campana --escenarios 1000 --repeticiones 3 \
+    --p 1 2 --hibridos 1x2 --salida salidas_s13/mi_campana
+
+# Pruebas sin dependencias gráficas
+python -m unittest discover -s tests -v
+```
+
+Las carpetas de salida deben ser nuevas. Las campañas locales en `salidas_s13/`
+no se suben automáticamente a Git. Python 3.10+; Matplotlib solo para gráficos/interfaz.
+Consulte [la metodología y los límites](docs/07_analisis_s13.md), especialmente las
+diferencias entre dispersión, IC de la media, CPU/pared y speedup.
